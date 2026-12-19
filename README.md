@@ -109,7 +109,7 @@ För automationer och egna kort. Varje regel är en sensor, `sensor.attention_sp
 | `actions` | Åtgärderna, med `name`, `action`, `target`, `data` och `confirmation` (`null` utan bekräftelse) |
 | `since` | När nivån började gälla |
 | `acknowledged`, `realarm_at` | Om Larmet är kvitterat, och när det larmar igen |
-| `snoozed`, `snoozed_until` | Om notisen ligger åt sidan, och till när. `null` i `snoozed_until` betyder tills det är lagat |
+| `snoozed`, `snoozed_until` | Om notisen ligger åt sidan, och till när. `null` i `snoozed_until` när `snoozed` är `true` betyder tills det är lagat |
 | `state_since` | Bara `status`: när entiteten fick sitt tillstånd |
 | `occurrences` | Bara `upcoming`: tillfällena, med `start`, `end` och `summary` |
 | `card` | Bara `custom`: kortets konfiguration |
