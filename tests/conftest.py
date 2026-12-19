@@ -14,9 +14,10 @@ from homeassistant.config_entries import (
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_UNAVAILABLE
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult, FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import restore_state
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     async_mock_load_restore_state_from_storage,
     async_test_home_assistant,
 )
@@ -55,12 +56,16 @@ async def restart(hass: HomeAssistant) -> AsyncIterator[HomeAssistant]:
     """
     # HA sparar entiteternas senaste tillstånd när den stängs av; testinstanserna gör det inte.
     await restore_state.async_get(hass).async_dump_states()
+    # Sedan HA 2026.11 hör de sparade tillstånden till entiteternas id i registret, men
+    # testinstansen startar med ett tomt register.
+    registry = dict(er.async_get(hass).entities.data)
     await hass.async_stop()
     await unload(hass)
     async with async_test_home_assistant(
         config_dir=hass.config.config_dir, initial_state=CoreState.not_running
     ) as new:
         new.data.pop(loader.DATA_CUSTOM_COMPONENTS)
+        er.async_get(new).entities.update(registry)
         await async_mock_load_restore_state_from_storage(new)
         await new.config_entries.async_initialize()
         try:
