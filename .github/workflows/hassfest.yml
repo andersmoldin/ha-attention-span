@@ -1,0 +1,22 @@
+name: hassfest
+
+# Home Assistants egen kontroll av manifest, översättningar och ikoner. Veckokörningen
+# fångar nya regler i Home Assistant även när ingen ändrar något här.
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: home-assistant/actions/hassfest@master

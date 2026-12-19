@@ -143,7 +143,7 @@ async def _shown_keys(hass: HomeAssistant) -> set[str]:
     }
     # Orden i de färdiga mallarna för orsaken.
     keys |= {
-        f"reason.{word}"
+        f"selector.reason_text.options.{word}"
         for word in (
             "state_for",
             "time_left",
@@ -155,6 +155,8 @@ async def _shown_keys(hass: HomeAssistant) -> set[str]:
             "unknown",
         )
     }
+    # Valen för placeringen.
+    keys |= {f"selector.placement.options.{option}" for option in ("first", "after")}
 
     subentry_id = await add_rule(hass, entry, "value", BILEN, ALWAYS_GLANCE)
     result = await start_rule_reconfigure(hass, entry, subentry_id)

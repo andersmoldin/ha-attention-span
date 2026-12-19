@@ -3,7 +3,7 @@
 Orsaken är en Home Assistant-template, antingen en färdig mall för regelns Typ eller en
 egen. Båda renderas och bevakas av HA:s templatemotor, så att orsaken ändras när det den
 läser ändras och varje minut när den läser klockan. De färdiga mallarna tar sina ord ur
-översättningarna (kategorin reason), så att texten blir på hemmets språk (ADR 0001).
+översättningarna (selector.reason_text), så att texten blir på hemmets språk (ADR 0001).
 
 Variablerna som varje orsak kan läsa:
 - entity: entiteten som notisen visar, eller None
@@ -145,8 +145,8 @@ def reason_source(rule_type: str, reason: str | None, template: str | None) -> s
 
 async def async_words(hass: HomeAssistant) -> dict[str, str]:
     """Orden som de färdiga mallarna använder, på hemmets språk."""
-    prefix = f"component.{DOMAIN}.reason."
-    translations = await async_get_translations(hass, hass.config.language, "reason", [DOMAIN])
+    prefix = f"component.{DOMAIN}.selector.reason_text.options."
+    translations = await async_get_translations(hass, hass.config.language, "selector", [DOMAIN])
     return {
         key.removeprefix(prefix): text
         for key, text in translations.items()

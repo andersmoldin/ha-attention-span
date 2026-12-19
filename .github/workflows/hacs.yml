@@ -1,0 +1,31 @@
+name: HACS
+
+# Kontrollen som Marketplace-katalogen kräver. Den blockerar inte ännu: den kan inte bli
+# godkänd förrän repot på GitHub har en beskrivning och ämnen (topics) och licensen finns
+# på main. Ta bort continue-on-error och varningssteget när den går igenom.
+on:
+  push:
+    branches: ['main']
+  pull_request:
+  schedule:
+    - cron: '41 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: HACS validation
+        id: hacs
+        continue-on-error: true
+        uses: hacs/action@main
+        with:
+          category: integration
+          comment: 'false'
+
+      - name: Report a failed validation as a warning
+        if: steps.hacs.outcome == 'failure'
+        run: echo "::warning title=HACS::HACS-kontrollen gick inte igenom, se steget HACS validation."
