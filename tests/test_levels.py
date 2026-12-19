@@ -1,10 +1,14 @@
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
+from custom_components.attention_span import evaluation
 
 from .conftest import (
     FIXTURE_TIME,
@@ -103,6 +107,71 @@ async def test_a_rule_is_hidden_when_no_condition_holds(hass: HomeAssistant):
     await hass.async_block_till_done()
 
     assert hass.states.get("sensor.attention_span_ytterdorren").state == "hidden"
+
+
+# Villkoren i kortform, som i YAML: and:, or: och not:, och condition: med en lista.
+DOOR_LEFT_OPEN = {
+    "or": [
+        {"and": [DOOR_OPEN | {"for": {"minutes": 5}}, {"not": [AIRING]}]},
+        {"condition": [DOOR_OPEN, {"not": [{"or": [AIRING, OFFLINE]}]}], "alias": "Städdag"},
+    ]
+}
+
+
+async def test_conditions_in_shorthand_work_for_a_level_and_for_hide(
+    hass: HomeAssistant, freezer, monkeypatch
+):
+    # HA 2026.12 tog bort funktionen som skrev ut kortformen. Äldre HA behöver den själv, så
+    # den tas bara bort för integrationen.
+    without_expand = {k: v for k, v in vars(cv).items() if k != "expand_condition_shorthand"}
+    monkeypatch.setattr(evaluation, "cv", SimpleNamespace(**without_expand))
+    freezer.move_to(FIXTURE_TIME)
+    hass.states.async_set("binary_sensor.ytterdorr", "on")
+    hass.states.async_set("input_boolean.vadring", "off")
+    hass.states.async_set("input_boolean.semester", "off")
+    hass.states.async_set("vacuum.findus", "unavailable")
+    entry = await add_integration(hass)
+    await add_rule(
+        hass,
+        entry,
+        "status",
+        YTTERDORREN,
+        levels={"problem": "condition"},
+        conditions={
+            "problem": [DOOR_LEFT_OPEN],
+            "hide": [{"condition": [AIRING | {"entity_id": "input_boolean.semester"}]}],
+        },
+    )
+
+    def level() -> str:
+        return hass.states.get("sensor.attention_span_ytterdorren").state
+
+    async def set_state(entity_id: str, state: str) -> None:
+        hass.states.async_set(entity_id, state)
+        await hass.async_block_till_done()
+
+    # Findus är offline, så bara villkoret med tid i and: kan gälla.
+    assert level() == "hidden"
+    await tick(hass, freezer, timedelta(minutes=5, seconds=1))
+    assert level() == "problem"
+
+    # not: i and: släpper under vädringen.
+    await set_state("input_boolean.vadring", "on")
+    assert level() == "hidden"
+    await set_state("input_boolean.vadring", "off")
+    assert level() == "problem"
+
+    # Dölj när, med en lista i condition:.
+    await set_state("input_boolean.semester", "on")
+    assert level() == "hidden"
+    await set_state("input_boolean.semester", "off")
+
+    # Dörren öppnas på nytt: bara listan i condition: gäller, när Findus är tillbaka.
+    await set_state("binary_sensor.ytterdorr", "off")
+    await set_state("binary_sensor.ytterdorr", "on")
+    assert level() == "hidden"
+    await set_state("vacuum.findus", "docked")
+    assert level() == "problem"
 
 
 TVATTEN = {"name": "Tvätten", "icon": "mdi:washing-machine", "entity": "sensor.tvattmaskin"}

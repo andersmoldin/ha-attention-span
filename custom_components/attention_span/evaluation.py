@@ -19,11 +19,13 @@ import voluptuous as vol
 from homeassistant.const import (
     ATTR_RESTORED,
     CONF_AFTER,
+    CONF_ALIAS,
     CONF_BEFORE,
     CONF_CONDITION,
     CONF_CONDITIONS,
     CONF_ENABLED,
     CONF_FOR,
+    CONF_NOTE,
     CONF_OPTIONS,
     CONF_TARGET,
     CONF_VALUE_TEMPLATE,
@@ -138,13 +140,31 @@ def _duration(config: Any) -> tuple[dict[str, Any], dict[str, Any]] | None:
     return None
 
 
+def _expand_shorthand(config: Any) -> Any:
+    """Skriv ut kortformen av ett sammansatt villkor: and:, or: och not:, och condition: med
+    en lista, som betyder and.
+
+    HA:s egen funktion för det togs bort i 2026.12. Det som inte är en kortform, till exempel
+    för att det har nycklar som HA inte tillåter där, ges tillbaka som det är, så att HA får
+    säga vad som är fel. Villkoren i villkoret ändras inte.
+    """
+    if not isinstance(config, dict):
+        return config
+    for shorthand, kind in (*((kind, kind) for kind in _COMPOUNDS), (CONF_CONDITION, "and")):
+        if isinstance(config.get(shorthand), list):
+            rest = {key: value for key, value in config.items() if key != shorthand}
+            if rest.keys() <= {CONF_ALIAS, CONF_ENABLED, CONF_NOTE}:
+                return {CONF_CONDITION: kind, CONF_CONDITIONS: config[shorthand], **rest}
+    return config
+
+
 def _compound(config: Any) -> tuple[str, list[Any]] | None:
     """Vilket slags sammansatt villkor det är och dess villkor, eller None.
 
     Ett sammansatt villkor som är avstängt, eller avstängt med en template, byggs av HA som
     det är; villkor med tid i det räknar då från källentitetens last_changed.
     """
-    config = cv.expand_condition_shorthand(config)
+    config = _expand_shorthand(config)
     if (
         isinstance(config, dict)
         and config.get(CONF_CONDITION) in _COMPOUNDS
