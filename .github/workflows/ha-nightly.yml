@@ -1,0 +1,99 @@
+name: HA nightly
+
+# Testar varje natt mot den nyaste Home Assistant, betor inräknade. När testerna faller
+# öppnas ett ärende per versionslinje, och jobbet är ändå grönt. Ett rött jobb betyder att
+# kontrollen själv inte fungerar: testpaketet följer inte med, eller versionen går inte att
+# installera (till exempel för att den kräver en nyare Python än den här).
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# En körning i taget, så att två inte kan öppna var sitt ärende.
+concurrency:
+  group: ha-nightly
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      versions: ${{ steps.find.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      - name: Find the versions to test
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pip install --quiet packaging
+          lines=$(python scripts/ha_issue.py lines)
+          # shellcheck disable=SC2086 # en versionslinje per argument
+          versions=$(python scripts/newest_ha.py $lines)
+          echo "versions=$versions" | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    needs: versions
+    name: Home Assistant ${{ matrix.ha.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        ha: ${{ fromJSON(needs.versions.outputs.versions) }}
+    env:
+      HA: ${{ matrix.ha.version }}
+      HA_PREVIOUS: ${{ matrix.ha.previous }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+
+      # Exakt version: annars kan pip tyst välja en gammal Home Assistant som passar Python.
+      - name: Install exactly this Home Assistant
+        run: |
+          sed "s/^pytest-homeassistant==.*/pytest-homeassistant==$HA/" requirements_test.txt \
+            > "$RUNNER_TEMP/requirements.txt"
+          pip install --quiet -r "$RUNNER_TEMP/requirements.txt"
+          installed=$(python -c 'from homeassistant.const import __version__; print(__version__)')
+          echo "Home Assistant $installed"
+          test "$installed" = "$HA"
+
+      - name: Test
+        id: test
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          python -m pytest -q -p no:cacheprovider --junitxml="$RUNNER_TEMP/junit.xml" 2>&1 \
+            | tee "$RUNNER_TEMP/pytest.txt"
+
+      # Utan --ignore-missing-imports, så att även en borttagen modul blir ett fel.
+      - name: Type check
+        id: mypy
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: python -m mypy --no-pretty custom_components 2>&1 | tee "$RUNNER_TEMP/mypy.txt"
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTS: ${{ steps.test.outcome }}
+          MYPY: ${{ steps.mypy.outcome }}
+        run: python scripts/ha_issue.py report
