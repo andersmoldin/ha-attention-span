@@ -173,6 +173,42 @@ def test_a_line_keeps_one_issue_until_the_tests_pass(github, run):
     assert len(github.comments) == 1
 
 
+def test_a_reopened_issue_keeps_the_first_failure_until_the_tests_pass(github, run):
+    ha_issue.report(run("2026.12.0b0", "2026.11.3", False))
+    (issue,) = github.issues
+
+    issue.update(state="closed", state_reason="completed")
+    ha_issue.report(run("2026.12.0b1", "2026.12.0b0", False))
+    assert issue["state"] == "open"
+    assert "## Det här kom efter 2026.11.3, till och med 2026.12.0b0" in issue["body"]
+    assert "compare/2026.11.3...2026.12.0b0" in issue["body"]
+
+    issue.update(state="closed", state_reason="completed")
+    ha_issue.report(run("2026.12.0b2", "2026.12.0b1", True))
+    assert github.comments == []
+    ha_issue.report(run("2026.12.0b3", "2026.12.0b2", False))
+    assert "## Det här kom efter 2026.12.0b2, till och med 2026.12.0b3" in issue["body"]
+    assert "2026.11.3" not in issue["body"]
+    assert len(github.issues) == 1
+
+
+def test_the_text_fits_in_an_issue_when_everything_fails(github, run, tmp_path):
+    long = "x" * 1000
+    case = f'<testcase classname="{long}" name="t"><failure message="{long}"/></testcase>'
+    (tmp_path / "junit.xml").write_text(f"<testsuite>{case * 500}</testsuite>")
+    error = f"custom_components/attention_span/evaluation.py:1: error: {long}\n"
+    (tmp_path / "mypy.txt").write_text(error * 500)
+
+    ha_issue.report(run("2026.12.0b0", "2026.11.3", False))
+    ha_issue.report(run("2026.12.0b1", "2026.12.0b0", False))
+
+    (issue,) = github.issues
+    assert len(issue["body"]) < 65536
+    assert "500 av 500 tester faller." in issue["body"]
+    assert issue["body"].count(" till, se körningen.") == 2
+    assert "compare/2026.11.3...2026.12.0b0" in issue["body"]
+
+
 def test_a_closed_issue_is_opened_again_however_it_was_closed(github, run):
     ha_issue.report(run("2026.12.0b0", "2026.11.3", False))
     ha_issue.report(run("2026.12.0b1", "2026.12.0b0", True))
@@ -209,6 +245,8 @@ def test_an_interrupted_run_shows_the_end_of_the_output(github, run, tmp_path):
     ha_issue.report(run("2026.12.0b0", "2026.11.3", False))
 
     (issue,) = github.issues
+    assert "därför saknas listan över vilka som faller" in issue["body"]
+    assert "innan något test hann falla" not in issue["body"]
     assert "ImportError while loading conftest" in issue["body"]
     assert "INTERNAL ERROR" in issue["body"]
 

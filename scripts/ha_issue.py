@@ -19,13 +19,13 @@ from dataclasses import dataclass
 AUTHOR = "github-actions[bot]"
 LABEL = "needs-triage"
 CORE = "https://github.com/home-assistant/core"
-MARKER = re.compile(r"<!-- ha-nightly line=(\S+) first=(\S+) previous=(\S+) -->")
+MARKER = re.compile(r"<!-- ha-nightly line=(\S+)(?: first=(\S+) previous=(\S+))? -->")
 NOTES = re.compile(r"https://(?:rc\.home-assistant\.io/|www\.home-assistant\.io/blog/)[^\s)]+")
 MYPY_ERROR = re.compile(r"^([^:\n]+):(\d+): error: (.+)$", re.MULTILINE)
 # Pytests rad när den slutar i förtid, som testpaketet gör när en omstart inte stängs av rent.
 ABORTED = re.compile(r"^!+ (.+?) !+$", re.MULTILINE)
-# GitHub tar emot 65536 tecken. Taken håller texten långt under det även när allt faller.
-MAX_ROWS = 100
+# GitHub tar emot 65536 tecken. Texten har högst två listor, och resten av den är kort.
+MAX_LIST = 25_000
 MAX_MESSAGE = 250
 TAIL_LINES = 30
 
@@ -89,8 +89,14 @@ def code(text: str) -> str:
 
 
 def rows(items: list[str]) -> list[str]:
-    more = len(items) - MAX_ROWS
-    return items[:MAX_ROWS] + ([f"- … och {more} till, se körningen."] if more > 0 else [])
+    shown: list[str] = []
+    size = 0
+    for item in items:
+        size += len(item) + 1
+        if size > MAX_LIST:
+            return [*shown, f"- … och {len(items) - len(shown)} till, se körningen."]
+        shown.append(item)
+    return shown
 
 
 def tail(text: str) -> list[str]:
@@ -101,10 +107,12 @@ def tail(text: str) -> list[str]:
 def failing_tests(run: Run) -> list[str]:
     if run.tests_passed:
         return ["Alla tester går igenom. Det är typkontrollen (mypy) som faller, se ovan."]
+    interrupted = "Testerna avbröts innan något test hann falla."
     try:
         cases = list(ET.fromstring(run.read("junit.xml")).iter("testcase"))
     except ET.ParseError:
         cases = []
+        interrupted = "Testerna avbröts, och därför saknas listan över vilka som faller."
     failed = []
     for case in cases:
         problem = case.find("failure")
@@ -121,9 +129,7 @@ def failing_tests(run: Run) -> list[str]:
                 f"förtid med {code(aborted[1])}."
             )
         return [summary, "", *rows(failed)]
-    return ["Testerna avbröts innan något test hann falla. Slutet av utskriften:", ""] + tail(
-        run.read("pytest.txt")
-    )
+    return [f"{interrupted} Slutet av utskriften:", "", *tail(run.read("pytest.txt"))]
 
 
 def causes(run: Run) -> list[str]:
@@ -208,9 +214,14 @@ def report(run: Run) -> str:
     is_open = issue is not None and issue["state"] == "open"
 
     if run.passed:
-        if issue is None or not is_open:
+        if issue is None:
             return "Allt går igenom."
         number = issue["number"]
+        body = MARKER.sub(f"<!-- ha-nightly line={run.line} -->", issue["body"], count=1)
+        if not is_open:
+            if body != issue["body"]:
+                gh("api", "-X", "PATCH", f"{issues}/{number}", body={"body": body})
+            return "Allt går igenom."
         comment = f"Testerna går igenom med Home Assistant {run.version}. [Körningen]({run.url})"
         gh("api", f"{issues}/{number}/comments", body={"body": comment})
         gh(
@@ -218,7 +229,7 @@ def report(run: Run) -> str:
             "-X",
             "PATCH",
             f"{issues}/{number}",
-            body={"state": "closed", "state_reason": "completed"},
+            body={"body": body, "state": "closed", "state_reason": "completed"},
         )
         return f"Allt går igenom. Stängde #{number}."
 
@@ -235,7 +246,7 @@ def report(run: Run) -> str:
 
     number = issue["number"]
     first, previous = run.version, run.previous
-    if is_open and (marker := MARKER.search(issue["body"])):
+    if (marker := MARKER.search(issue["body"])) and marker[2]:
         first, previous = marker[2], marker[3]
     gh(
         "api",
