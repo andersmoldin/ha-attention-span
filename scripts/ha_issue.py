@@ -168,7 +168,7 @@ def changes(version: str, previous: str) -> list[str]:
 
 
 def issue_body(run: Run, first: str, previous: str) -> str:
-    """Ärendets text. first är versionen som först föll och previous den före den."""
+    """Ärendets text. first är versionen som först föll och previous den som den jämförs med."""
     parts = [
         f"<!-- ha-nightly line={run.line} first={first} previous={previous} -->",
         f"AttentionSpan klarar inte testerna mot Home Assistant {run.version}. "
@@ -178,7 +178,7 @@ def issue_body(run: Run, first: str, previous: str) -> str:
         "",
         *causes(run),
         "",
-        f"## Det här kom med {first}",
+        f"## Det här kom efter {previous}, till och med {first}",
         "",
         *changes(first, previous),
     ]
@@ -196,16 +196,9 @@ def issue_body(run: Run, first: str, previous: str) -> str:
         *failing_tests(run),
         "",
         "---",
-        "Texten uppdateras varje natt, och ärendet stängs av sig självt när testerna går "
-        "igenom. Stäng det som «not planned» för att slippa fler besked om "
-        f"{run.line}.",
+        "Texten uppdateras varje natt, och ärendet stängs av sig självt när testerna går igenom.",
     ]
     return "\n".join(parts)
-
-
-def has_label(repo: str) -> bool:
-    labels = gh("api", "--paginate", f"repos/{repo}/labels", "--jq", ".[].name")
-    return LABEL in labels.splitlines()
 
 
 def report(run: Run) -> str:
@@ -235,14 +228,12 @@ def report(run: Run) -> str:
             "title": title,
             "body": issue_body(run, run.version, run.previous),
             "assignees": [run.repo.split("/")[0]],
-            "labels": [LABEL] if has_label(run.repo) else [],
+            "labels": [LABEL],
         }
         created = json.loads(gh("api", issues, body=body))
         return f"Öppnade #{created['number']}."
 
     number = issue["number"]
-    if not is_open and issue["state_reason"] == "not_planned":
-        return f"Testerna faller, men #{number} är stängt som «not planned»."
     first, previous = run.version, run.previous
     if is_open and (marker := MARKER.search(issue["body"])):
         first, previous = marker[2], marker[3]

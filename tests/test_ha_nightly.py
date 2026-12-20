@@ -17,7 +17,8 @@ def _releases(*versions: str, age: timedelta = timedelta(days=10)) -> newest_ha.
 
 
 def test_a_beta_is_newest_and_is_compared_with_the_release_before_it():
-    tests = _releases("2026.11.0", "2026.11.3", "2026.12.0b0")
+    tests = _releases("2026.11.0", "2026.11.3", age=timedelta(days=20))
+    tests |= _releases("2026.12.0b0")
 
     assert newest_ha.to_test(tests, tests, NOW, []) == [
         {"version": "2026.12.0b0", "previous": "2026.11.3"}
@@ -25,7 +26,15 @@ def test_a_beta_is_newest_and_is_compared_with_the_release_before_it():
 
 
 def test_a_line_with_an_open_issue_is_tested_too():
-    tests = _releases("2026.12.0", "2026.12.4", "2027.1.0b0", "2027.1.0b1")
+    tests = {
+        Version(version): NOW - timedelta(days=days)
+        for version, days in {
+            "2026.12.0": 9,
+            "2026.12.4": 7,
+            "2027.1.0b0": 5,
+            "2027.1.0b1": 3,
+        }.items()
+    }
 
     assert newest_ha.to_test(tests, tests, NOW, ["2026.12", "2027.1"]) == [
         {"version": "2027.1.0b1", "previous": "2027.1.0b0"},
@@ -33,8 +42,24 @@ def test_a_line_with_an_open_issue_is_tested_too():
     ]
 
 
+@pytest.mark.parametrize("nights_later", [0, 1, 5])
+def test_betas_that_no_night_could_test_are_part_of_the_changes(nights_later):
+    tests = {
+        Version("2026.12.0b4"): datetime(2026, 12, 1, 4, 16, tzinfo=UTC),
+        Version("2026.12.0b5"): datetime(2026, 12, 2, 4, 16, tzinfo=UTC),
+        Version("2026.12.0b6"): datetime(2026, 12, 2, 12, 2, tzinfo=UTC),
+        Version("2026.12.0b7"): datetime(2026, 12, 2, 16, 36, tzinfo=UTC),
+        Version("2026.12.0"): datetime(2026, 12, 3, 4, 10, tzinfo=UTC),
+    }
+    now = datetime(2026, 12, 3, 4, 17, tzinfo=UTC) + timedelta(days=nights_later)
+
+    assert newest_ha.to_test(tests, tests, now, []) == [
+        {"version": "2026.12.0", "previous": "2026.12.0b5"}
+    ]
+
+
 def test_a_test_package_that_lags_more_than_three_days_stops_the_run():
-    tests = _releases("2026.11.0", "2026.12.0")
+    tests = _releases("2026.11.0", age=timedelta(days=20)) | _releases("2026.12.0")
 
     fresh = tests | _releases("2026.12.1", age=timedelta(days=2))
     assert newest_ha.to_test(tests, fresh, NOW, [])[0]["version"] == "2026.12.0"
@@ -55,7 +80,6 @@ class FakeGitHub:
         issue = {
             "number": len(self.issues) + 1,
             "state": "open",
-            "state_reason": None,
             "user": {"login": login},
             **fields,
         }
@@ -66,8 +90,6 @@ class FakeGitHub:
         path = next(arg for arg in args if arg.startswith("repos/"))
         if "/releases/tags/" in path:
             return "Notes: https://rc.home-assistant.io/latest-release-notes\n"
-        if path.endswith("/labels"):
-            return "bug\nneeds-triage\n"
         if path.endswith("/comments"):
             assert body is not None
             self.comments.append(body["body"])
@@ -122,6 +144,7 @@ def test_the_issue_points_at_the_tests_the_code_and_the_changes(github, run):
     assert "https://github.com/home-assistant/core/releases/tag/2026.12.0b0" in body
     assert "https://rc.home-assistant.io/latest-release-notes" in body
     assert "https://github.com/home-assistant/core/compare/2026.11.3...2026.12.0b0" in body
+    assert "## Det här kom efter 2026.11.3, till och med 2026.12.0b0" in body
     assert "(RUN)" in body
 
 
@@ -150,19 +173,20 @@ def test_a_line_keeps_one_issue_until_the_tests_pass(github, run):
     assert len(github.comments) == 1
 
 
-def test_a_closed_issue_is_opened_again_unless_it_was_not_planned(github, run):
+def test_a_closed_issue_is_opened_again_however_it_was_closed(github, run):
     ha_issue.report(run("2026.12.0b0", "2026.11.3", False))
     ha_issue.report(run("2026.12.0b1", "2026.12.0b0", True))
     ha_issue.report(run("2026.12.0b2", "2026.12.0b1", False))
 
     (issue,) = github.issues
     assert issue["state"] == "open"
-    assert "## Det här kom med 2026.12.0b2" in issue["body"]
+    assert "## Det här kom efter 2026.12.0b1, till och med 2026.12.0b2" in issue["body"]
 
     issue.update(state="closed", state_reason="not_planned")
     ha_issue.report(run("2026.12.0b3", "2026.12.0b2", False))
     assert len(github.issues) == 1
-    assert issue["state"] == "closed"
+    assert issue["state"] == "open"
+    assert issue["title"].endswith("2026.12.0b3")
 
 
 def test_an_issue_someone_else_wrote_is_left_alone(github, run):
