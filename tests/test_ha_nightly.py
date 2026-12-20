@@ -187,3 +187,13 @@ def test_an_interrupted_run_shows_the_end_of_the_output(github, run, tmp_path):
     (issue,) = github.issues
     assert "ImportError while loading conftest" in issue["body"]
     assert "INTERNAL ERROR" in issue["body"]
+
+
+def test_a_run_that_stopped_early_does_not_claim_to_have_run_every_test(github, run, tmp_path):
+    (tmp_path / "pytest.txt").write_text("FAILED x\n!!!! Exit: aborting test run !!!!\n1 failed\n")
+
+    ha_issue.report(run("2026.12.0b0", "2026.11.3", False))
+
+    (issue,) = github.issues
+    assert "1 tester faller, och fler kan göra det" in issue["body"]
+    assert "`Exit: aborting test run`" in issue["body"]

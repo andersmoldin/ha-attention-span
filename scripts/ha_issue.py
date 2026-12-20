@@ -22,6 +22,8 @@ CORE = "https://github.com/home-assistant/core"
 MARKER = re.compile(r"<!-- ha-nightly line=(\S+) first=(\S+) previous=(\S+) -->")
 NOTES = re.compile(r"https://(?:rc\.home-assistant\.io/|www\.home-assistant\.io/blog/)[^\s)]+")
 MYPY_ERROR = re.compile(r"^([^:\n]+):(\d+): error: (.+)$", re.MULTILINE)
+# Pytests rad när den slutar i förtid, som testpaketet gör när en omstart inte stängs av rent.
+ABORTED = re.compile(r"^!+ (.+?) !+$", re.MULTILINE)
 # GitHub tar emot 65536 tecken. Taken håller texten långt under det även när allt faller.
 MAX_ROWS = 100
 MAX_MESSAGE = 250
@@ -112,7 +114,13 @@ def failing_tests(run: Run) -> list[str]:
             name = ".".join(filter(None, (case.get("classname"), case.get("name"))))
             failed.append(f"- {code(name)}: {code(problem.get('message') or 'fel')}")
     if failed:
-        return [f"{len(failed)} av {len(cases)} tester faller.", "", *rows(failed)]
+        summary = f"{len(failed)} av {len(cases)} tester faller."
+        if aborted := ABORTED.search(run.read("pytest.txt")):
+            summary = (
+                f"{len(failed)} tester faller, och fler kan göra det: körningen avbröts i "
+                f"förtid med {code(aborted[1])}."
+            )
+        return [summary, "", *rows(failed)]
     return ["Testerna avbröts innan något test hann falla. Slutet av utskriften:", ""] + tail(
         run.read("pytest.txt")
     )
