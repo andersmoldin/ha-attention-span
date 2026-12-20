@@ -575,9 +575,9 @@ class RuleSubentryFlow(ConfigSubentryFlow):
 
     async def _async_placement_words(self) -> dict[str, str]:
         """Texterna för valen, på hemmets språk."""
-        prefix = f"component.{DOMAIN}.placement."
+        prefix = f"component.{DOMAIN}.selector.placement.options."
         translations = await async_get_translations(
-            self.hass, self.hass.config.language, "placement", [DOMAIN]
+            self.hass, self.hass.config.language, "selector", [DOMAIN]
         )
         return {
             key.removeprefix(prefix): text

@@ -218,6 +218,24 @@
         "custom": "Egen template…"
       }
     },
+    "reason_text": {
+      "options": {
+        "state_for": "{state} i {duration}",
+        "time_left": "{duration} kvar",
+        "next": "Nästa: {next}",
+        "minutes": "{count} min",
+        "hours": "{count} tim",
+        "days": "{count} d",
+        "unavailable": "Otillgänglig",
+        "unknown": "Okänd"
+      }
+    },
+    "placement": {
+      "options": {
+        "first": "Först",
+        "after": "Efter {rule}"
+      }
+    },
     "actions": {
       "fields": {
         "name": {
@@ -246,20 +264,6 @@
         }
       }
     }
-  },
-  "reason": {
-    "state_for": "{state} i {duration}",
-    "time_left": "{duration} kvar",
-    "next": "Nästa: {next}",
-    "minutes": "{count} min",
-    "hours": "{count} tim",
-    "days": "{count} d",
-    "unavailable": "Otillgänglig",
-    "unknown": "Okänd"
-  },
-  "placement": {
-    "first": "Först",
-    "after": "Efter {rule}"
   },
   "services": {
     "acknowledge": {
